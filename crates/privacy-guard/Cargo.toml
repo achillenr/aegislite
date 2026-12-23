@@ -1,0 +1,13 @@
+[package]
+name = "privacy-guard"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+rand.workspace = true
+sha2.workspace = true

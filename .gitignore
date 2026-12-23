@@ -1,0 +1,7 @@
+/target/
+/vendor/
+/test-assets/
+/profiles/
+*.log
+*.pdb
+Cargo.lock.bak

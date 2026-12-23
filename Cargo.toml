@@ -1,0 +1,90 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/browser-core",
+    "crates/engine-api",
+    "crates/engine-webview2",
+    "crates/net-shield",
+    "crates/privacy-guard",
+    "crates/media-mpv",
+    "crates/win-sys",
+    "crates/ui-shell",
+    "crates/app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+browser-core = { path = "crates/browser-core" }
+engine-api = { path = "crates/engine-api" }
+engine-webview2 = { path = "crates/engine-webview2" }
+net-shield = { path = "crates/net-shield" }
+privacy-guard = { path = "crates/privacy-guard" }
+media-mpv = { path = "crates/media-mpv" }
+win-sys = { path = "crates/win-sys" }
+ui-shell = { path = "crates/ui-shell" }
+
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+url = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rand = "0.8"
+sha2 = "0.10"
+
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1", "server-auto"] }
+http-body-util = "0.1"
+bytes = "1"
+hickory-resolver = { version = "0.26.2", default-features = false, features = ["https-ring", "rustls-platform-verifier", "tokio"] }
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+
+libloading = "0.8"
+mimalloc = { version = "0.1", default-features = false }
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"
