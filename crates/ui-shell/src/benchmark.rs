@@ -103,7 +103,9 @@ pub(crate) fn run_benchmark_loop(
             mode_label = format!("video:{source}");
             let is_local = PathBuf::from(&source).is_absolute();
             let tid = shell.borrow().tabs.active_id();
-            shell.borrow_mut().open_or_switch_video_tab(tid, source, is_local);
+            shell
+                .borrow_mut()
+                .open_or_switch_video_tab(tid, source, is_local);
             pump_for(shell, Duration::from_millis(wait_ms));
             let mut s = shell.borrow_mut();
             if let Some(mpv) = &s.mpv_player {

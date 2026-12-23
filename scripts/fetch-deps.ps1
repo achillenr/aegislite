@@ -1,5 +1,8 @@
 param(
-    [switch]$SkipFfmpeg
+    [switch]$SkipFfmpeg,
+    [string]$MpvSha256 = '',
+    [string]$FfmpegSha256 = '',
+    [switch]$AllowUnverifiedLatest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +24,27 @@ function Resolve-SevenZip {
     return $null
 }
 
+function Assert-ArchiveIntegrity {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string]$ExpectedSha256,
+        [switch]$AllowUnverified
+    )
+    $actual = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Output "SHA-256 ($((Split-Path -Leaf $FilePath))): $actual"
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
+        $expected = $ExpectedSha256.Trim().ToLowerInvariant()
+        if ($actual -ne $expected) {
+            Remove-Item -Path $FilePath -Force -ErrorAction SilentlyContinue
+            throw "SHA-256 mismatch for $FilePath! Expected $expected, got $actual."
+        }
+        Write-Output "SHA-256 verified OK."
+    } elseif (-not $AllowUnverified) {
+        Remove-Item -Path $FilePath -Force -ErrorAction SilentlyContinue
+        throw "Refusing to extract unverified binary '$FilePath'. Pass -MpvSha256 / -FfmpegSha256 (recommended) or -AllowUnverifiedLatest to opt in."
+    }
+}
+
 $SevenZip = Resolve-SevenZip
 New-Item -ItemType Directory -Force -Path $MpvDir, $FfmpegDir, $DownloadsDir | Out-Null
 
@@ -36,12 +60,16 @@ if (-not (Test-Path $MpvDll)) {
     try {
         Invoke-WebRequest -Uri $mpvUrl -OutFile $mpvArchive -UseBasicParsing
     } catch {
-        Write-Output "Pinned tag failed, querying latest release..."
+        if (-not $AllowUnverifiedLatest) {
+            throw "Pinned libmpv release failed to download. Re-run with -AllowUnverifiedLatest (and pin the printed SHA-256) to fetch the latest release."
+        }
+        Write-Output "Pinned tag failed, querying latest release (explicit -AllowUnverifiedLatest)..."
         $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{ 'User-Agent' = 'aegislite-setup' }
         $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
         if (-not $asset) { throw "No mpv-dev-x86_64 asset found in latest release" }
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $mpvArchive -UseBasicParsing
     }
+    Assert-ArchiveIntegrity -FilePath $mpvArchive -ExpectedSha256 $MpvSha256 -AllowUnverified:$AllowUnverifiedLatest
     Write-Output "Extracting libmpv into $MpvDir ..."
     & $SevenZip x -y "-o$MpvDir" $mpvArchive | Out-Null
     if (-not (Test-Path $MpvDll)) {
@@ -61,6 +89,7 @@ if (-not $SkipFfmpeg) {
         $ffArchive = Join-Path $DownloadsDir 'ffmpeg-win64.zip'
         Write-Output "Downloading portable ffmpeg from $ffUrl ..."
         Invoke-WebRequest -Uri $ffUrl -OutFile $ffArchive -UseBasicParsing
+        Assert-ArchiveIntegrity -FilePath $ffArchive -ExpectedSha256 $FfmpegSha256 -AllowUnverified:$AllowUnverifiedLatest
         $ffExtract = Join-Path $DownloadsDir 'ff_extract'
         if (Test-Path $ffExtract) { Remove-Item -Recurse -Force $ffExtract }
         New-Item -ItemType Directory -Force -Path $ffExtract | Out-Null

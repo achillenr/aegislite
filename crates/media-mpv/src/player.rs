@@ -148,7 +148,10 @@ impl MpvPlayer {
             // SAFETY: `raw` is a valid uninitialized mpv handle and C strings are NUL-terminated.
             let rc = unsafe { (lib.mpv_set_option_string)(raw, k.as_ptr(), v.as_ptr()) };
             if rc < 0 {
-                tracing::debug!("mpv_set_option_string({name}={val}) -> {}", lib.error_message(rc));
+                tracing::debug!(
+                    "mpv_set_option_string({name}={val}) -> {}",
+                    lib.error_message(rc)
+                );
             }
             Ok(())
         };
@@ -265,10 +268,7 @@ impl MpvPlayer {
     }
 
     pub fn telemetry(&self) -> VideoTelemetry {
-        self.telemetry
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.telemetry.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn load_media(&self, source: &str) -> Result<(), MpvError> {
@@ -404,7 +404,8 @@ impl MpvPlayer {
         let k = CString::new(name)?;
         let v = CString::new(value)?;
         // SAFETY: Valid handle and NUL-terminated C strings.
-        let rc = unsafe { (self.lib.mpv_set_property_string)(self.handle.0, k.as_ptr(), v.as_ptr()) };
+        let rc =
+            unsafe { (self.lib.mpv_set_property_string)(self.handle.0, k.as_ptr(), v.as_ptr()) };
         if rc < 0 {
             Err(MpvError::Api {
                 code: rc,
@@ -488,7 +489,9 @@ fn get_string_prop(lib: &MpvLib, handle: *mut MpvHandle, prop: &str) -> Option<S
         return None;
     }
     // SAFETY: `ptr` is valid UTF-8 C string allocated by mpv, freed via `mpv_free`.
-    let out = unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+    let out = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
     // SAFETY: Release string returned by `mpv_get_property_string`.
     unsafe { (lib.mpv_free)(ptr.cast()) };
     Some(out)
@@ -692,7 +695,9 @@ fn apply_property_change(
             let c_ptr = unsafe { *(data.cast::<*const c_char>()) };
             if !c_ptr.is_null() {
                 // SAFETY: Valid NUL-terminated UTF-8 string for event lifetime.
-                let s = unsafe { CStr::from_ptr(c_ptr) }.to_string_lossy().into_owned();
+                let s = unsafe { CStr::from_ptr(c_ptr) }
+                    .to_string_lossy()
+                    .into_owned();
                 match name {
                     "video-codec" => g.video_codec = s,
                     "audio-codec-name" => g.audio_codec = s,

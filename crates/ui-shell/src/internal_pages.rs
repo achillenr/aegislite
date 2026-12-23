@@ -1,4 +1,6 @@
-use crate::d2d::{AlignH, D2dResources, draw_text, fill_rect, fill_round_rect, rect_f, stroke_round_rect};
+use crate::d2d::{
+    AlignH, D2dResources, draw_text, fill_rect, fill_round_rect, rect_f, stroke_round_rect,
+};
 use crate::theme;
 use browser_core::{AppConfig, Bookmark, InternalPage, TabId};
 use net_shield::ShieldStatsSnapshot;
@@ -99,7 +101,11 @@ pub fn paint_internal_page(
                  Règles Adblock chargées : {} | Pubs bloquées : {} | Télémétrie bloquée : {}\n\
                  Connexions externes ouvertes : {} | RAM Shell : {:.1} Mo",
                 if cfg.https_only { "Strict" } else { "Souple" },
-                if cfg.anti_fingerprint_enabled { "Actif" } else { "Inactif" },
+                if cfg.anti_fingerprint_enabled {
+                    "Actif"
+                } else {
+                    "Inactif"
+                },
                 adblock_rules,
                 stats.blocked_ads,
                 stats.blocked_telemetry,
@@ -111,7 +117,12 @@ pub fn paint_internal_page(
                 brush,
                 &res.font_regular,
                 &status_lines,
-                rect_f(box1.left + 18.0 * s, box1.top + 14.0 * s, box1.right - 18.0 * s, box1.bottom - 14.0 * s),
+                rect_f(
+                    box1.left + 18.0 * s,
+                    box1.top + 14.0 * s,
+                    box1.right - 18.0 * s,
+                    box1.bottom - 14.0 * s,
+                ),
                 theme::TEXT_PRIMARY,
                 AlignH::Left,
                 true,
@@ -209,7 +220,11 @@ pub fn paint_internal_page(
                     let brc = rect_f(bx, by, bx + bm_w, by + 32.0 * s);
                     fill_round_rect(rt, brush, brc, 6.0, theme::BG_SURFACE);
                     stroke_round_rect(rt, brush, brc, 6.0, 1.0, theme::BORDER_SUBTLE);
-                    let lbl = if bm.title.is_empty() { &bm.url } else { &bm.title };
+                    let lbl = if bm.title.is_empty() {
+                        &bm.url
+                    } else {
+                        &bm.title
+                    };
                     draw_text(
                         rt,
                         brush,
@@ -258,7 +273,12 @@ pub fn paint_internal_page(
                 brush,
                 &res.font_title,
                 "Connexion HTTPS impossible",
-                rect_f(left + 20.0 * s, card.top + 16.0 * s, right - 20.0 * s, card.top + 54.0 * s),
+                rect_f(
+                    left + 20.0 * s,
+                    card.top + 16.0 * s,
+                    right - 20.0 * s,
+                    card.top + 54.0 * s,
+                ),
                 theme::SHIELD_AMBER,
                 AlignH::Left,
                 true,
@@ -271,13 +291,23 @@ pub fn paint_internal_page(
                 brush,
                 &res.font_regular,
                 &body,
-                rect_f(left + 20.0 * s, card.top + 62.0 * s, right - 20.0 * s, card.top + 168.0 * s),
+                rect_f(
+                    left + 20.0 * s,
+                    card.top + 62.0 * s,
+                    right - 20.0 * s,
+                    card.top + 168.0 * s,
+                ),
                 theme::TEXT_PRIMARY,
                 AlignH::Left,
                 false,
             );
 
-            let safe_btn = rect_f(left + 20.0 * s, card.bottom - 56.0 * s, left + 220.0 * s, card.bottom - 18.0 * s);
+            let safe_btn = rect_f(
+                left + 20.0 * s,
+                card.bottom - 56.0 * s,
+                left + 220.0 * s,
+                card.bottom - 18.0 * s,
+            );
             fill_round_rect(rt, brush, safe_btn, 6.0, theme::SHIELD_GREEN);
             draw_text(
                 rt,
@@ -294,7 +324,12 @@ pub fn paint_internal_page(
                 action: InternalAction::GoSafeHome(tab_id),
             });
 
-            let http_btn = rect_f(left + 236.0 * s, card.bottom - 56.0 * s, right - 20.0 * s, card.bottom - 18.0 * s);
+            let http_btn = rect_f(
+                left + 236.0 * s,
+                card.bottom - 56.0 * s,
+                right - 20.0 * s,
+                card.bottom - 18.0 * s,
+            );
             fill_round_rect(rt, brush, http_btn, 6.0, theme::BG_INPUT);
             stroke_round_rect(rt, brush, http_btn, 6.0, 1.0, theme::SHIELD_AMBER);
             draw_text(
@@ -316,7 +351,12 @@ pub fn paint_internal_page(
             });
         }
         InternalPage::Hibernated => {
-            let btn = rect_f(cx - 120.0 * s, cy + 80.0 * s, cx + 120.0 * s, cy + 122.0 * s);
+            let btn = rect_f(
+                cx - 120.0 * s,
+                cy + 80.0 * s,
+                cx + 120.0 * s,
+                cy + 122.0 * s,
+            );
             fill_round_rect(rt, brush, btn, 8.0, theme::ACCENT_CYAN);
             draw_text(
                 rt,
@@ -346,7 +386,12 @@ pub fn paint_internal_page(
                 brush,
                 &res.font_title,
                 "Paramètres AegisLite (cliquer pour modifier)",
-                rect_f(left + 20.0 * s, card.top + 14.0 * s, right - 20.0 * s, card.top + 48.0 * s),
+                rect_f(
+                    left + 20.0 * s,
+                    card.top + 14.0 * s,
+                    right - 20.0 * s,
+                    card.top + 48.0 * s,
+                ),
                 theme::ACCENT_CYAN,
                 AlignH::Left,
                 true,
@@ -354,32 +399,52 @@ pub fn paint_internal_page(
 
             let rows: Vec<(String, InternalAction)> = vec![
                 (
-                    format!("Moteur de recherche : {}  [Changer]", cfg.search_engine.display_name()),
+                    format!(
+                        "Moteur de recherche : {}  [Changer]",
+                        cfg.search_engine.display_name()
+                    ),
                     InternalAction::CycleSearchEngine,
                 ),
                 (
-                    format!("Fournisseur DoH : {}  [Changer]", cfg.doh_provider.display_name()),
+                    format!(
+                        "Fournisseur DoH : {}  [Changer]",
+                        cfg.doh_provider.display_name()
+                    ),
                     InternalAction::CycleDohProvider,
                 ),
                 (
                     format!(
                         "Nettoyage paramètres tracking URL : {}  [Basculer]",
-                        if cfg.strip_tracking_params { "Actif" } else { "Inactif" }
+                        if cfg.strip_tracking_params {
+                            "Actif"
+                        } else {
+                            "Inactif"
+                        }
                     ),
                     InternalAction::ToggleStripTracking,
                 ),
                 (
-                    format!("Hibernation auto : {} s  [Changer]", cfg.hibernation_timeout_secs),
+                    format!(
+                        "Hibernation auto : {} s  [Changer]",
+                        cfg.hibernation_timeout_secs
+                    ),
                     InternalAction::CycleHibernationTimeout,
                 ),
                 (
-                    format!("Seuil pression RAM : {} Mo  [Changer]", cfg.ram_pressure_threshold_mb),
+                    format!(
+                        "Seuil pression RAM : {} Mo  [Changer]",
+                        cfg.ram_pressure_threshold_mb
+                    ),
                     InternalAction::CycleRamThreshold,
                 ),
                 (
                     format!(
                         "Restaurer la session précédente (hors --ephemeral) : {}  [Basculer]",
-                        if cfg.restore_session { "Actif" } else { "Inactif" }
+                        if cfg.restore_session {
+                            "Actif"
+                        } else {
+                            "Inactif"
+                        }
                     ),
                     InternalAction::ToggleRestoreSession,
                 ),
@@ -395,7 +460,12 @@ pub fn paint_internal_page(
                     brush,
                     &res.font_regular,
                     &label,
-                    rect_f(rrc.left + 12.0 * s, rrc.top, rrc.right - 12.0 * s, rrc.bottom),
+                    rect_f(
+                        rrc.left + 12.0 * s,
+                        rrc.top,
+                        rrc.right - 12.0 * s,
+                        rrc.bottom,
+                    ),
                     theme::TEXT_PRIMARY,
                     AlignH::Left,
                     true,
@@ -413,7 +483,12 @@ pub fn paint_internal_page(
                 brush,
                 &res.font_small,
                 &footer,
-                rect_f(left + 20.0 * s, ry + 6.0 * s, right - 20.0 * s, card.bottom - 10.0 * s),
+                rect_f(
+                    left + 20.0 * s,
+                    ry + 6.0 * s,
+                    right - 20.0 * s,
+                    card.bottom - 10.0 * s,
+                ),
                 theme::TEXT_MUTED,
                 AlignH::Left,
                 true,

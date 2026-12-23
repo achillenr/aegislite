@@ -19,7 +19,9 @@ impl InternalPage {
     pub fn as_url(&self) -> String {
         match self {
             Self::Home => "aegis://home".to_string(),
-            Self::HttpsWarning { target_url, .. } => format!("aegis://https-warning?url={target_url}"),
+            Self::HttpsWarning { target_url, .. } => {
+                format!("aegis://https-warning?url={target_url}")
+            }
             Self::Hibernated => "aegis://hibernated".to_string(),
             Self::Settings => "aegis://settings".to_string(),
         }
@@ -212,7 +214,13 @@ impl TabManager {
         id
     }
 
-    pub fn open_video(&mut self, source: String, title: String, is_local: bool, activate: bool) -> TabId {
+    pub fn open_video(
+        &mut self,
+        source: String,
+        title: String,
+        is_local: bool,
+        activate: bool,
+    ) -> TabId {
         let id = self.next_id;
         self.next_id += 1;
         self.tabs.push(TabModel {
@@ -395,7 +403,9 @@ impl TabManager {
             .iter()
             .filter(|t| Some(t.id) != self.active_id)
             .filter_map(|t| match &t.kind {
-                TabKind::WebActive { last_active, .. } if now.duration_since(*last_active) >= timeout => {
+                TabKind::WebActive { last_active, .. }
+                    if now.duration_since(*last_active) >= timeout =>
+                {
                     Some(t.id)
                 }
                 _ => None,

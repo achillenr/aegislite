@@ -11,6 +11,4 @@ pub use memory::{
     BrowserMemoryReport, ProcessMemInfo, collect_browser_memory, trim_current_working_set,
     trim_pid_working_set,
 };
-pub use window::{
-    enable_dark_titlebar, enable_dpi_awareness, get_dpi_for_window, scale_px,
-};
+pub use window::{enable_dark_titlebar, enable_dpi_awareness, get_dpi_for_window, scale_px};

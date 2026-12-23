@@ -9,14 +9,14 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::Upgraded;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use thiserror::Error;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 
 #[derive(Debug, Error)]
 pub enum ProxyError {
@@ -154,7 +154,12 @@ impl ShieldState {
     }
 
     /// Synchronous evaluation used by WebView2 hooks (`WebResourceRequested`) and proxy pre-flight.
-    pub fn evaluate_request(&self, url: &str, source_url: &str, resource_type: &str) -> RequestVerdict {
+    pub fn evaluate_request(
+        &self,
+        url: &str,
+        source_url: &str,
+        resource_type: &str,
+    ) -> RequestVerdict {
         self.evaluate_request_ex(url, source_url, resource_type, false)
     }
 
@@ -266,6 +271,7 @@ impl ShieldRuntime {
             };
             let proxy_port = local_addr.port();
             let _ = addr_tx.send(Ok(local_addr));
+            let conn_limit = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
 
             loop {
                 tokio::select! {
@@ -276,8 +282,14 @@ impl ShieldRuntime {
                         let Ok((stream, _peer)) = accepted else {
                             continue;
                         };
+                        let Ok(permit) = Arc::clone(&conn_limit).try_acquire_owned() else {
+                            tracing::warn!("Proxy connection cap ({MAX_CONCURRENT_CONNECTIONS}) reached; dropping connection");
+                            drop(stream);
+                            continue;
+                        };
                         let st = Arc::clone(&state_bg);
                         tokio::spawn(async move {
+                            let _permit = permit;
                             let io = TokioIo::new(stream);
                             let svc = service_fn(move |req| {
                                 handle_proxy_request(req, Arc::clone(&st), proxy_port)
@@ -285,6 +297,9 @@ impl ShieldRuntime {
                             let _ = http1::Builder::new()
                                 .preserve_header_case(true)
                                 .title_case_headers(true)
+                                .max_buf_size(MAX_HTTP1_BUF_SIZE)
+                                .timer(TokioTimer::new())
+                                .header_read_timeout(HEADER_READ_TIMEOUT)
                                 .serve_connection(io, svc)
                                 .with_upgrades()
                                 .await;
@@ -346,22 +361,111 @@ fn blocked_response(msg: &'static str) -> Response<ProxyBody> {
     res
 }
 
-fn is_loopback_ip(ip: IpAddr) -> bool {
-    ip.is_loopback()
-}
-
+const MAX_CONCURRENT_CONNECTIONS: usize = 256;
+const MAX_HTTP1_BUF_SIZE: usize = 64 * 1024;
+const MAX_URI_LEN: usize = 8192;
+const HEADER_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const UPSTREAM_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 const UPSTREAM_HTTP_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const TUNNEL_MAX_DURATION: std::time::Duration = std::time::Duration::from_secs(60 * 30);
+
+fn is_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    }
+}
+
+/// Returns `true` for any non-globally-routable IP (loopback, RFC 1918 private, link-local,
+/// CGNAT `100.64.0.0/10`, unspecified, multicast, IPv6 ULA/link-local, or IPv4-mapped equivalents).
+pub fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || a == 0
+                || (a == 100 && (b & 0b1100_0000) == 64) // RFC 6598 CGNAT 100.64.0.0/10
+                || (a == 192 && b == 0 && c == 0) // IETF Protocol Assignments
+                || (a == 192 && b == 0 && c == 2) // TEST-NET-1
+                || (a == 198 && (b == 18 || b == 19)) // Benchmarking
+                || (a == 198 && b == 51 && c == 100) // TEST-NET-2
+                || (a == 203 && b == 0 && c == 113) // TEST-NET-3
+                || a >= 240 // Reserved / Future use
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xfe00) == 0xfc00 // fc00::/7 Unique Local (ULA)
+                || (seg0 & 0xffc0) == 0xfe80 // fe80::/10 Link-Local
+                || (seg0 & 0xffc0) == 0xfec0 // fec0::/10 deprecated Site-Local
+        }
+    }
+}
+
+/// Blocks DNS rebinding attacks where an external hostname resolves to a private, loopback,
+/// or link-local IP address. Explicit IP literals and `localhost` remain allowed for local dev
+/// (while `is_self_loop` still blocks targeting the proxy itself).
+fn check_dns_rebinding(host: &str, ips: &[IpAddr]) -> Result<(), &'static str> {
+    let clean = host.trim().trim_matches(|c| c == '[' || c == ']');
+    if clean.eq_ignore_ascii_case("localhost") || clean.parse::<IpAddr>().is_ok() {
+        return Ok(());
+    }
+    if ips.iter().any(|&ip| is_non_public_ip(ip)) {
+        return Err("DNS rebinding to private/local IP blocked by AegisLite");
+    }
+    Ok(())
+}
+
+/// Rejects malformed or smuggling-prone HTTP/1.1 requests (RFC 9112 §6.3).
+fn validate_proxy_request(
+    uri: &hyper::Uri,
+    headers: &hyper::HeaderMap,
+) -> Result<(), (StatusCode, &'static str)> {
+    if uri.to_string().len() > MAX_URI_LEN {
+        return Err((StatusCode::URI_TOO_LONG, "Request URI too long"));
+    }
+    let has_cl = headers.contains_key(hyper::header::CONTENT_LENGTH);
+    let has_te = headers.contains_key(hyper::header::TRANSFER_ENCODING);
+    if has_cl && has_te {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Ambiguous Content-Length and Transfer-Encoding rejected",
+        ));
+    }
+    if headers
+        .get_all(hyper::header::CONTENT_LENGTH)
+        .iter()
+        .count()
+        > 1
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Duplicate Content-Length header rejected",
+        ));
+    }
+    if headers.get_all(hyper::header::HOST).iter().count() > 1 {
+        return Err((StatusCode::BAD_REQUEST, "Duplicate Host header rejected"));
+    }
+    Ok(())
+}
 
 fn is_self_loop(ips: &[IpAddr], port: u16, proxy_port: u16) -> bool {
     port == proxy_port && ips.iter().any(|ip| is_loopback_ip(*ip))
 }
 
-async fn resolve_target(
-    state: &ShieldState,
-    host: &str,
-) -> Result<Vec<IpAddr>, std::io::Error> {
+async fn resolve_target(state: &ShieldState, host: &str) -> Result<Vec<IpAddr>, std::io::Error> {
     let clean = host.trim().trim_matches(|c| c == '[' || c == ']');
     if clean.is_empty() {
         return Err(std::io::Error::new(
@@ -483,6 +587,12 @@ async fn handle_proxy_request(
     state: Arc<ShieldState>,
     proxy_port: u16,
 ) -> Result<Response<ProxyBody>, hyper::Error> {
+    if let Err((status, msg)) = validate_proxy_request(req.uri(), req.headers()) {
+        let mut res = Response::new(full_body(msg));
+        *res.status_mut() = status;
+        return Ok(res);
+    }
+
     if req.method() == Method::CONNECT {
         let Some(authority) = req.uri().authority().map(|a| a.as_str().to_string()) else {
             return Ok(blocked_response("Missing CONNECT authority"));
@@ -509,6 +619,9 @@ async fn handle_proxy_request(
 
         if is_self_loop(&ips, port, proxy_port) {
             return Ok(blocked_response("Proxy self-loop blocked by AegisLite"));
+        }
+        if let Err(msg) = check_dns_rebinding(&host, &ips) {
+            return Ok(blocked_response(msg));
         }
 
         // Connect upstream BEFORE returning 200 OK so failures cleanly report 502 Bad Gateway.
@@ -599,6 +712,9 @@ async fn handle_proxy_request(
     if is_self_loop(&ips, port, proxy_port) {
         return Ok(blocked_response("Proxy self-loop blocked by AegisLite"));
     }
+    if let Err(msg) = check_dns_rebinding(&host, &ips) {
+        return Ok(blocked_response(msg));
+    }
 
     let Ok((stream, connected_ip)) = connect_any(&ips, port).await else {
         let mut res = Response::new(full_body("Upstream connect failed"));
@@ -632,8 +748,11 @@ async fn handle_proxy_request(
         parts.uri = new_uri;
     }
     let forward_req = Request::from_parts(parts, body);
-    match tokio::time::timeout(UPSTREAM_HTTP_RESPONSE_TIMEOUT, sender.send_request(forward_req))
-        .await
+    match tokio::time::timeout(
+        UPSTREAM_HTTP_RESPONSE_TIMEOUT,
+        sender.send_request(forward_req),
+    )
+    .await
     {
         Ok(Ok(resp)) => Ok(resp.map(|b| b.boxed())),
         Ok(Err(_)) => {
@@ -679,9 +798,11 @@ mod tests {
         );
         assert!(matches!(v2, RequestVerdict::BlockAdblock(_)));
 
-        let v3 = rt
-            .state
-            .evaluate_request("http://example.org/login", "http://example.org/", "document");
+        let v3 = rt.state.evaluate_request(
+            "http://example.org/login",
+            "http://example.org/",
+            "document",
+        );
         assert_eq!(
             v3,
             RequestVerdict::UpgradeToHttps("https://example.org/login".to_string())
@@ -775,7 +896,10 @@ mod tests {
                 .expect("write");
             let mut resp = String::new();
             client.read_to_string(&mut resp).expect("read");
-            assert!(resp.contains("403"), "origin-form telemetry must be 403, got: {resp}");
+            assert!(
+                resp.contains("403"),
+                "origin-form telemetry must be 403, got: {resp}"
+            );
         }
 
         // 2. Origin-form loopback request with non-80 Host port must forward to origin_addr and strip Proxy-Connection
@@ -818,7 +942,10 @@ mod tests {
         let mut buf = [0u8; 512];
         let n = sock.read(&mut buf).expect("read reply");
         let resp = String::from_utf8_lossy(&buf[..n]);
-        assert!(resp.contains("502"), "expected 502 Bad Gateway, got: {resp}");
+        assert!(
+            resp.contains("502"),
+            "expected 502 Bad Gateway, got: {resp}"
+        );
     }
 
     #[test]
@@ -866,12 +993,16 @@ mod tests {
         // 1. CONNECT targeting the proxy itself must return 403 immediately
         {
             let mut sock = std::net::TcpStream::connect(rt.addr).expect("connect proxy");
-            let req = format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+            let req =
+                format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
             sock.write_all(req.as_bytes()).expect("write CONNECT");
             let mut buf = [0u8; 512];
             let n = sock.read(&mut buf).expect("read reply");
             let resp = String::from_utf8_lossy(&buf[..n]);
-            assert!(resp.contains("403"), "CONNECT self-loop must return 403, got: {resp}");
+            assert!(
+                resp.contains("403"),
+                "CONNECT self-loop must return 403, got: {resp}"
+            );
         }
 
         // 2. Plain HTTP targeting the proxy itself must return 403 immediately
@@ -883,7 +1014,114 @@ mod tests {
             sock.write_all(req.as_bytes()).expect("write HTTP");
             let mut resp = String::new();
             sock.read_to_string(&mut resp).expect("read reply");
-            assert!(resp.contains("403"), "HTTP self-loop must return 403, got: {resp}");
+            assert!(
+                resp.contains("403"),
+                "HTTP self-loop must return 403, got: {resp}"
+            );
+        }
+    }
+
+    #[test]
+    fn blocks_dns_rebinding_across_private_loopback_and_ipv4_mapped_ranges() {
+        let non_public_cases = [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.5",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.1",
+            "::ffff:169.254.169.254",
+        ];
+        for raw in non_public_cases {
+            let ip: IpAddr = raw.parse().expect("parse ip");
+            assert!(
+                is_non_public_ip(ip),
+                "{raw} must be classified as non-public"
+            );
+            assert!(
+                check_dns_rebinding("evil.example", &[ip]).is_err(),
+                "domain resolving to {raw} must be blocked"
+            );
+        }
+
+        // Public IPs pass DNS rebinding check
+        let public_v4: IpAddr = "93.184.216.34".parse().expect("public v4");
+        let public_v6: IpAddr = "2606:2800:220:1:248:1893:25c8:1946"
+            .parse()
+            .expect("public v6");
+        assert!(!is_non_public_ip(public_v4));
+        assert!(!is_non_public_ip(public_v6));
+        assert!(check_dns_rebinding("example.com", &[public_v4, public_v6]).is_ok());
+
+        // Explicit localhost or IP literal access remains allowed for local development
+        let local_ip: IpAddr = "127.0.0.1".parse().expect("loopback");
+        assert!(check_dns_rebinding("localhost", &[local_ip]).is_ok());
+        assert!(check_dns_rebinding("127.0.0.1", &[local_ip]).is_ok());
+    }
+
+    #[test]
+    fn rejects_smuggling_and_duplicate_headers_over_wire() {
+        // 1. Direct validator check: conflicting Content-Length + Transfer-Encoding and duplicate CL
+        {
+            let uri: hyper::Uri = "http://example.com/smuggle".parse().expect("uri");
+            let mut hdrs = hyper::HeaderMap::new();
+            hdrs.insert(hyper::header::CONTENT_LENGTH, "5".parse().expect("cl"));
+            hdrs.insert(
+                hyper::header::TRANSFER_ENCODING,
+                "chunked".parse().expect("te"),
+            );
+            assert_eq!(
+                validate_proxy_request(&uri, &hdrs).unwrap_err().0,
+                StatusCode::BAD_REQUEST
+            );
+
+            let mut dup_cl = hyper::HeaderMap::new();
+            dup_cl.append(hyper::header::CONTENT_LENGTH, "5".parse().expect("cl1"));
+            dup_cl.append(hyper::header::CONTENT_LENGTH, "10".parse().expect("cl2"));
+            assert_eq!(
+                validate_proxy_request(&uri, &dup_cl).unwrap_err().0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+
+        let rt = ShieldRuntime::start(ShieldConfig::default(), &DohEndpoint::Quad9)
+            .expect("start proxy");
+
+        use std::io::{Read, Write};
+        // 2. Duplicate Host header must be rejected with 400 over wire
+        {
+            let mut sock = std::net::TcpStream::connect(rt.addr).expect("connect proxy");
+            let req = "GET http://127.0.0.1:9/dup HTTP/1.1\r\nHost: a.local\r\nHost: b.local\r\nConnection: close\r\n\r\n";
+            sock.write_all(req.as_bytes()).expect("write");
+            let mut resp = String::new();
+            sock.read_to_string(&mut resp).expect("read");
+            assert!(
+                resp.contains("400"),
+                "duplicate Host must be rejected with 400, got: {resp}"
+            );
+        }
+
+        // 3. Overlong URI (> 8 KiB) must be rejected with 414 over wire
+        {
+            let mut sock = std::net::TcpStream::connect(rt.addr).expect("connect proxy");
+            let long_path = "a".repeat(MAX_URI_LEN + 64);
+            let req = format!(
+                "GET http://127.0.0.1:9/{long_path} HTTP/1.1\r\nHost: 127.0.0.1:9\r\nConnection: close\r\n\r\n"
+            );
+            sock.write_all(req.as_bytes()).expect("write");
+            let mut resp = String::new();
+            sock.read_to_string(&mut resp).expect("read");
+            assert!(
+                resp.contains("414"),
+                "overlong URI must be rejected with 414, got: {resp}"
+            );
         }
     }
 }

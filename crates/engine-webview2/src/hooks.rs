@@ -4,6 +4,7 @@ use net_shield::{
     detect_media_from_url,
 };
 use privacy_guard::PrivacyPolicy;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -284,12 +285,17 @@ pub fn install_tab_hooks(
                     .ok()
                     .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
                     .is_some_and(|host| {
-                        policy_c
-                            .read()
-                            .is_ok_and(|p| p.overrides.get(&host).is_some_and(|o| o.adblock_disabled))
+                        policy_c.read().is_ok_and(|p| {
+                            p.overrides.get(&host).is_some_and(|o| o.adblock_disabled)
+                        })
                     });
 
-                match shield_c.evaluate_request_ex(&uri, effective_source, rtype, site_adblock_disabled) {
+                match shield_c.evaluate_request_ex(
+                    &uri,
+                    effective_source,
+                    rtype,
+                    site_adblock_disabled,
+                ) {
                     RequestVerdict::BlockTelemetry => {
                         if let Ok(resp) = unsafe {
                             env_c.CreateWebResourceResponse(
@@ -341,14 +347,31 @@ pub fn install_tab_hooks(
 
                 // Privacy headers: DNT + strict cross-site Referer trimming (only when Referer already exists)
                 if let Ok(headers) = unsafe { req.Headers() } {
-                    let (send_dnt, strip_ref) = policy_c
+                    let (send_dnt, strip_ref, anti_fp) = policy_c
                         .read()
-                        .map(|p| (p.send_dnt_header, p.strip_cross_site_referrer))
-                        .unwrap_or((true, true));
+                        .map(|p| {
+                            (
+                                p.send_dnt_header,
+                                p.strip_cross_site_referrer,
+                                p.anti_fingerprint_enabled,
+                            )
+                        })
+                        .unwrap_or((true, true, true));
 
                     if send_dnt {
                         // SAFETY: Setting DNT header on outgoing HTTP request.
                         let _ = unsafe { headers.SetHeader(w!("DNT"), w!("1")) };
+                    }
+                    if anti_fp {
+                        // Strip high-entropy User-Agent Client Hints headers to reduce passive fingerprinting.
+                        // SAFETY: Removing optional Client Hints headers on valid request header collection.
+                        unsafe {
+                            let _ = headers.RemoveHeader(w!("Sec-CH-UA-Full-Version-List"));
+                            let _ = headers.RemoveHeader(w!("Sec-CH-UA-Platform-Version"));
+                            let _ = headers.RemoveHeader(w!("Sec-CH-UA-Model"));
+                            let _ = headers.RemoveHeader(w!("Sec-CH-UA-Arch"));
+                            let _ = headers.RemoveHeader(w!("Sec-CH-UA-Bitness"));
+                        }
                     }
                     if strip_ref {
                         let mut has_referer = BOOL(0);
@@ -584,7 +607,11 @@ pub fn install_tab_hooks(
             // SAFETY: Querying document title on STA thread.
             if unsafe { wv.DocumentTitle(&mut title_raw) }.is_ok() {
                 let title = take_pwstr(title_raw);
-                send_event(&tx_c, &notify_c, EngineEvent::TitleChanged { tab_id, title });
+                send_event(
+                    &tx_c,
+                    &notify_c,
+                    EngineEvent::TitleChanged { tab_id, title },
+                );
             }
             Ok(())
         }));
@@ -643,15 +670,35 @@ pub fn install_tab_hooks(
         }
     }
 
-    // 9. DownloadStarting: track downloads and surface them to the UI shell
+    // 9. DownloadStarting: sanitize filenames against traversal/reserved names, avoid silent overwrites, and report to UI
     {
         let tx_c = tx;
         let notify_c = notifier;
         let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args_opt| {
             if let Some(args) = args_opt {
                 let mut path_raw = PWSTR::null();
-                let path = if unsafe { args.ResultFilePath(&mut path_raw) }.is_ok() {
+                let raw_path = if unsafe { args.ResultFilePath(&mut path_raw) }.is_ok() {
                     take_pwstr(path_raw)
+                } else {
+                    String::new()
+                };
+                let final_path = if !raw_path.is_empty() {
+                    let orig = PathBuf::from(&raw_path);
+                    let parent = orig
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(std::env::temp_dir);
+                    let raw_name = orig
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("download");
+                    let safe_name = sanitize_download_filename(raw_name);
+                    let unique = resolve_unique_download_path(&parent, &safe_name);
+                    let unique_str = unique.to_string_lossy().into_owned();
+                    let h = HSTRING::from(unique_str.as_str());
+                    // SAFETY: Redirecting download target to sanitized, collision-free path.
+                    let _ = unsafe { args.SetResultFilePath(PCWSTR::from_raw(h.as_ptr())) };
+                    unique_str
                 } else {
                     String::new()
                 };
@@ -668,7 +715,11 @@ pub fn install_tab_hooks(
                 send_event(
                     &tx_c,
                     &notify_c,
-                    EngineEvent::DownloadStarted { tab_id, uri, path },
+                    EngineEvent::DownloadStarted {
+                        tab_id,
+                        uri,
+                        path: final_path,
+                    },
                 );
             }
             Ok(())
@@ -682,4 +733,129 @@ pub fn install_tab_hooks(
     }
 
     tokens
+}
+
+/// Sanitizes a download filename against path traversal (`../`), Windows forbidden characters,
+/// control characters, trailing dots/spaces, and Windows reserved device names (`CON`, `NUL`, etc.).
+pub fn sanitize_download_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let mut cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    while cleaned.ends_with(['.', ' ']) {
+        cleaned.pop();
+    }
+    let cleaned = cleaned.trim_start_matches(['.', ' ']);
+    if cleaned.is_empty() {
+        return "download".to_string();
+    }
+    let stem = cleaned
+        .split('.')
+        .next()
+        .unwrap_or(cleaned)
+        .to_ascii_uppercase();
+    let is_reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    let mut out = if is_reserved {
+        format!("_{cleaned}")
+    } else {
+        cleaned.to_string()
+    };
+    if out.len() > 200 {
+        out.truncate(200);
+    }
+    out
+}
+
+/// Resolves a collision-free destination path inside `dir` without overwriting existing files.
+pub fn resolve_unique_download_path(dir: &Path, filename: &str) -> PathBuf {
+    let candidate = dir.join(filename);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download");
+    let ext = path.extension().and_then(|e| e.to_str());
+    for idx in 1..=9999u32 {
+        let next_name = match ext {
+            Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
+            _ => format!("{stem} ({idx})"),
+        };
+        let next = dir.join(next_name);
+        if !next.exists() {
+            return next;
+        }
+    }
+    candidate
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_traversal_illegal_chars_and_windows_reserved_download_names() {
+        assert_eq!(sanitize_download_filename("../../evil.exe"), "evil.exe");
+        assert_eq!(
+            sanitize_download_filename("..\\..\\secret.txt"),
+            "secret.txt"
+        );
+        assert_eq!(sanitize_download_filename("CON.txt"), "_CON.txt");
+        assert_eq!(sanitize_download_filename("nul"), "_nul");
+        assert_eq!(
+            sanitize_download_filename("report:2026?.pdf. "),
+            "report_2026_.pdf"
+        );
+        assert_eq!(sanitize_download_filename("...   "), "download");
+    }
+
+    #[test]
+    fn resolves_unique_download_path_without_overwriting() {
+        let dir = std::env::temp_dir().join(format!("aegislite-dl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create test dir");
+
+        let p1 = resolve_unique_download_path(&dir, "archive.zip");
+        assert_eq!(p1, dir.join("archive.zip"));
+        std::fs::write(&p1, b"x").expect("write p1");
+
+        let p2 = resolve_unique_download_path(&dir, "archive.zip");
+        assert_eq!(p2, dir.join("archive (1).zip"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

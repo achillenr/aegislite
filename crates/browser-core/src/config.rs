@@ -123,7 +123,11 @@ impl AppConfig {
         }
         match std::fs::read_to_string(path) {
             Ok(raw) => toml::from_str(&raw).unwrap_or_else(|err| {
-                tracing::warn!("Invalid config at {}, using defaults: {err}", path.display());
+                tracing::warn!(
+                    "Invalid config at {}, backing up and using defaults: {err}",
+                    path.display()
+                );
+                let _ = std::fs::copy(path, path.with_extension("toml.corrupt.bak"));
                 Self::default()
             }),
             Err(err) => {
@@ -138,7 +142,16 @@ impl AppConfig {
             std::fs::create_dir_all(parent)?;
         }
         let encoded = toml::to_string_pretty(self)?;
-        std::fs::write(path, encoded)?;
+        let pid = std::process::id();
+        let tmp = path.with_extension(format!("toml.tmp.{pid}"));
+        std::fs::write(&tmp, &encoded)?;
+        if std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(path);
+            if let Err(e) = std::fs::rename(&tmp, path) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(ConfigError::Io(e));
+            }
+        }
         Ok(())
     }
 
@@ -171,5 +184,24 @@ mod tests {
         assert_eq!(parsed.home_page, cfg.home_page);
         assert_eq!(parsed.doh_provider, cfg.doh_provider);
         assert_eq!(parsed.video_hwdec, "d3d11va,d3d11va-copy,dxva2,auto");
+    }
+
+    #[test]
+    fn config_saves_atomically_and_backs_up_corrupt_toml() {
+        let dir = std::env::temp_dir().join(format!("aegislite-cfg-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.toml");
+
+        let cfg = AppConfig::default();
+        cfg.save(&path).expect("save atomic first");
+        cfg.save(&path).expect("save atomic overwrite");
+        assert!(path.exists());
+
+        std::fs::write(&path, "broken = [[[").expect("corrupt config");
+        let recovered = AppConfig::load_or_default(&path);
+        assert_eq!(recovered.home_page, "aegis://home");
+        assert!(path.with_extension("toml.corrupt.bak").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

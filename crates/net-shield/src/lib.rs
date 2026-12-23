@@ -14,8 +14,6 @@ pub use doh::{DohEndpoint, DohResolver};
 pub use media_sniffer::{
     MediaFormat, detect_media_from_content_type, detect_media_from_url, is_direct_media_url,
 };
-pub use proxy::{
-    RequestVerdict, ShieldConfig, ShieldRuntime, ShieldState, ShieldStatsSnapshot,
-};
+pub use proxy::{RequestVerdict, ShieldConfig, ShieldRuntime, ShieldState, ShieldStatsSnapshot};
 pub use telemetry::is_telemetry_domain;
 pub use url_cleaner::clean_tracking_params;

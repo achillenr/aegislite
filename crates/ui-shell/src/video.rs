@@ -19,7 +19,12 @@ impl BrowserShell {
         self.active_video_tab_id = None;
     }
 
-    pub(crate) fn start_mpv_for_tab(&mut self, tab_id: TabId, source: &str, is_local: bool) -> bool {
+    pub(crate) fn start_mpv_for_tab(
+        &mut self,
+        tab_id: TabId,
+        source: &str,
+        is_local: bool,
+    ) -> bool {
         // Close any previous native mpv player to keep RAM minimal
         self.stop_video_playback();
 

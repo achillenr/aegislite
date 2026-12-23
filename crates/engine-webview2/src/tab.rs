@@ -122,8 +122,9 @@ impl WebTab for WebView2Tab {
 
     fn add_pre_document_script(&self, script: &str) -> Result<(), EngineError> {
         let h = HSTRING::from(script);
-        let handler =
-            AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_hr, _id| Ok(())));
+        let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+            |_hr, _id| Ok(()),
+        ));
         // SAFETY: Valid COM webview instance and script string.
         unsafe {
             self.wv()?
@@ -151,7 +152,12 @@ impl WebTab for WebView2Tab {
         let mut msg = MSG::default();
         while Instant::now() < deadline {
             if let Ok(raw) = rx.try_recv() {
-                return raw.trim().trim_matches('"').parse::<i32>().unwrap_or(0).max(0);
+                return raw
+                    .trim()
+                    .trim_matches('"')
+                    .parse::<i32>()
+                    .unwrap_or(0)
+                    .max(0);
             }
             // SAFETY: Non-blocking STA message pump to deliver COM completion callback.
             while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {

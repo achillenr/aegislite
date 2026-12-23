@@ -127,7 +127,8 @@ impl DohEndpoint {
             Self::Custom { ips, tls_dns_name } => {
                 if ips.is_empty() || tls_dns_name.is_empty() {
                     return Err(DohError::InvalidConfig(
-                        "Custom DoH requires at least one bootstrap IP and TLS DNS name".to_string(),
+                        "Custom DoH requires at least one bootstrap IP and TLS DNS name"
+                            .to_string(),
                     ));
                 }
                 Ok((ips.clone(), tls_dns_name.clone()))
@@ -321,8 +322,8 @@ mod tests {
 
     #[test]
     fn parses_custom_doh_endpoints_without_mismatching_ip() {
-        let ep = DohEndpoint::parse_custom("94.140.14.14@dns.adguard-dns.com")
-            .expect("parse ip@sni");
+        let ep =
+            DohEndpoint::parse_custom("94.140.14.14@dns.adguard-dns.com").expect("parse ip@sni");
         assert_eq!(
             ep,
             DohEndpoint::Custom {

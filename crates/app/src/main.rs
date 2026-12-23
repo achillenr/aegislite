@@ -162,9 +162,11 @@ fn main() {
 
 fn browser_core_like_video(s: &str) -> bool {
     let lower = s.split(['?', '#']).next().unwrap_or(s).to_ascii_lowercase();
-    [".mp4", ".m4v", ".mkv", ".avi", ".webm", ".mov", ".flv", ".ts", ".m3u8", ".mpd"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
+    [
+        ".mp4", ".m4v", ".mkv", ".avi", ".webm", ".mov", ".flv", ".ts", ".m3u8", ".mpd",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 #[cfg(test)]
@@ -202,7 +204,9 @@ mod tests {
     fn detects_cli_video_targets_including_m4v_and_query_params() {
         assert!(browser_core_like_video("movie.mp4"));
         assert!(browser_core_like_video("clip.M4V"));
-        assert!(browser_core_like_video("https://cdn.example/live.m3u8?token=123"));
+        assert!(browser_core_like_video(
+            "https://cdn.example/live.m3u8?token=123"
+        ));
         assert!(!browser_core_like_video("https://example.org/index.html"));
     }
 }

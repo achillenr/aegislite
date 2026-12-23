@@ -16,7 +16,10 @@ pub use crate::benchmark::{BenchmarkMode, BenchmarkReport};
 
 use crate::benchmark::run_benchmark_loop;
 use crate::chrome::{ChromeLayout, compute_layout, paint_chrome};
-use crate::d2d::{AlignH, D2dResources, WindowRenderTarget, draw_text, fill_rect, fill_round_rect, rect_f, stroke_round_rect};
+use crate::d2d::{
+    AlignH, D2dResources, WindowRenderTarget, draw_text, fill_rect, fill_round_rect, rect_f,
+    stroke_round_rect,
+};
 use crate::internal_pages::{InternalHitBox, paint_internal_page};
 use crate::popups::PopupWindow;
 use crate::video::is_subtitle_file;
@@ -56,13 +59,13 @@ use windows::Win32::UI::Controls::Dialogs::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWL_STYLE, GWLP_USERDATA, GWLP_WNDPROC, GetClientRect, GetMessageW, GetWindowLongPtrW, HMENU,
-    IsZoomed, KillTimer, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SIZE_MINIMIZED,
-    SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetTimer, SetWindowLongPtrW, SetWindowTextW,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WNDPROC, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE,
+    GWLP_USERDATA, GWLP_WNDPROC, GetClientRect, GetMessageW, GetWindowLongPtrW, HMENU, IsZoomed,
+    KillTimer, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SIZE_MINIMIZED, SW_SHOW,
+    SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, WM_SIZE,
+    WM_TIMER, WNDCLASSW, WNDPROC, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -295,7 +298,8 @@ impl BrowserShell {
             }
         }
 
-        let show_mpv = self.tabs.active_tab().is_some_and(|t| t.is_native_video()) && !self.pip_active;
+        let show_mpv =
+            self.tabs.active_tab().is_some_and(|t| t.is_native_video()) && !self.pip_active;
         self.video_surface.set_visible(show_mpv);
         if show_mpv {
             self.video_surface.set_bounds(vx, vy, vw, vh);
@@ -565,7 +569,12 @@ impl BrowserShell {
                         brush,
                         &d2d.font_small,
                         "Entrée: suivant • Shift+Entrée: précédent • Échap: fermer",
-                        rect_f(hint_left, bar_top, self.width as f32 - 12.0 * s, bar_top + bar_h),
+                        rect_f(
+                            hint_left,
+                            bar_top,
+                            self.width as f32 - 12.0 * s,
+                            bar_top + bar_h,
+                        ),
                         theme::TEXT_MUTED,
                         AlignH::Left,
                         true,
@@ -785,6 +794,26 @@ unsafe extern "system" fn main_wnd_proc(
                     app.d2d = rc_d2d;
                     app.rt.invalidate_target();
                 }
+                // Apply Windows-suggested monitor-scaled window rectangle when provided in lparam.
+                if lparam.0 != 0 {
+                    // SAFETY: Windows guarantees `lparam` points to a valid `RECT` during `WM_DPICHANGED`.
+                    let suggested = unsafe { &*(lparam.0 as *const RECT) };
+                    let w = (suggested.right - suggested.left).max(320);
+                    let h = (suggested.bottom - suggested.top).max(240);
+                    // SAFETY: Resizing window to Windows-suggested DPI rectangle.
+                    let _ = unsafe {
+                        windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
+                            hwnd,
+                            None,
+                            suggested.left,
+                            suggested.top,
+                            w,
+                            h,
+                            windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
+                                | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+                        )
+                    };
+                }
                 app.relayout();
             }
             LRESULT(0)
@@ -951,7 +980,10 @@ pub(crate) fn open_file_dialog(owner: HWND, filter_double_nul: &str) -> Option<S
     if !ok {
         return None;
     }
-    let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let end = file_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(file_buf.len());
     Some(String::from_utf16_lossy(&file_buf[..end]))
 }
 
@@ -985,15 +1017,21 @@ pub fn run_browser(opts: LaunchOptions) -> Result<Option<BenchmarkReport>, Strin
         https_only: config.https_only,
         strip_tracking_params: config.strip_tracking_params,
     };
-    let shield_runtime =
-        ShieldRuntime::start(shield_cfg, &doh_endpoint_from_provider(&config.doh_provider))
-            .map_err(|e| e.to_string())?;
+    let shield_runtime = ShieldRuntime::start(
+        shield_cfg,
+        &doh_endpoint_from_provider(&config.doh_provider),
+    )
+    .map_err(|e| e.to_string())?;
 
     // Load optional local EasyList / custom `.txt` filter lists if present (zero network traffic).
     if let Some(cfg_dir) = config_path.parent() {
         let filters_dir = cfg_dir.join("filters");
         if filters_dir.is_dir() {
-            match shield_runtime.state.adblock.load_local_directory(&filters_dir) {
+            match shield_runtime
+                .state
+                .adblock
+                .load_local_directory(&filters_dir)
+            {
                 Ok(n) => tracing::info!("Loaded {n} adblock rules from {}", filters_dir.display()),
                 Err(e) => tracing::warn!("Failed loading local adblock filters: {e}"),
             }
@@ -1007,7 +1045,10 @@ pub fn run_browser(opts: LaunchOptions) -> Result<Option<BenchmarkReport>, Strin
     };
     // Restore persisted per-site adblock whitelist (skipped in --ephemeral mode).
     for host in &persisted_state.whitelisted_domains {
-        shield_runtime.state.adblock.set_domain_whitelisted(host, true);
+        shield_runtime
+            .state
+            .adblock
+            .set_domain_whitelisted(host, true);
         initial_policy
             .overrides
             .entry(host.to_ascii_lowercase())
@@ -1375,7 +1416,9 @@ mod tests {
         assert_eq!(
             ep,
             DohEndpoint::Custom {
-                ips: vec![std::net::IpAddr::V4(std::net::Ipv4Addr::new(94, 140, 14, 14))],
+                ips: vec![std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                    94, 140, 14, 14
+                ))],
                 tls_dns_name: "dns.adguard-dns.com".to_string(),
             }
         );

@@ -10,6 +10,5 @@ pub use commands::{AddressAction, QuickCommand, has_video_extension, parse_addre
 pub use config::{AppConfig, DohProvider, SearchEngine};
 pub use storage::{Bookmark, PersistedState};
 pub use tab::{
-    ClosedTabEntry, InternalPage, TabId, TabKind, TabManager, TabSnapshot, TabSummary,
-    VideoTabInfo,
+    ClosedTabEntry, InternalPage, TabId, TabKind, TabManager, TabSnapshot, TabSummary, VideoTabInfo,
 };
