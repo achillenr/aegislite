@@ -32,7 +32,11 @@ impl PersistedState {
         }
         match std::fs::read_to_string(path) {
             Ok(raw) => toml::from_str(&raw).unwrap_or_else(|err| {
-                tracing::warn!("Invalid state at {}, using defaults: {err}", path.display());
+                tracing::warn!(
+                    "Invalid state at {}, backing up and using defaults: {err}",
+                    path.display()
+                );
+                backup_corrupt_file(path);
                 Self::default()
             }),
             Err(err) => {
@@ -42,14 +46,16 @@ impl PersistedState {
         }
     }
 
-    /// Atomically writes `PersistedState` via a sibling `.tmp` file to avoid corruption on crash.
+    /// Atomically writes `PersistedState` via a PID-unique sibling temp file to prevent
+    /// corruption on crash and avoid races between concurrent instances.
     pub fn save_atomic(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let encoded = toml::to_string_pretty(self)
             .map_err(|e| std::io::Error::other(format!("TOML serialize error: {e}")))?;
-        let tmp = path.with_extension("toml.tmp");
+        let pid = std::process::id();
+        let tmp = path.with_extension(format!("toml.tmp.{pid}"));
         std::fs::write(&tmp, &encoded)?;
         if std::fs::rename(&tmp, path).is_err() {
             // Windows `rename` fails if destination exists; remove destination then rename.
@@ -90,6 +96,11 @@ impl PersistedState {
     }
 }
 
+fn backup_corrupt_file(path: &Path) {
+    let bak = path.with_extension("toml.corrupt.bak");
+    let _ = std::fs::copy(path, bak);
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -105,7 +116,8 @@ mod tests {
         assert!(st.toggle_bookmark("Example".to_string(), "https://example.org".to_string()));
         assert!(st.is_bookmarked("https://example.org"));
         st.set_whitelisted_domain("Example.ORG", true);
-        st.last_session_urls.push("https://rust-lang.org".to_string());
+        st.last_session_urls
+            .push("https://rust-lang.org".to_string());
 
         st.save_atomic(&path).expect("save first");
         // Overwrite existing file atomically
@@ -114,10 +126,34 @@ mod tests {
         let loaded = PersistedState::load_or_default(&path);
         assert_eq!(loaded.bookmarks.len(), 1);
         assert_eq!(loaded.whitelisted_domains, vec!["example.org".to_string()]);
-        assert_eq!(loaded.last_session_urls, vec!["https://rust-lang.org".to_string()]);
+        assert_eq!(
+            loaded.last_session_urls,
+            vec!["https://rust-lang.org".to_string()]
+        );
 
         assert!(!st.toggle_bookmark("Example".to_string(), "https://example.org".to_string()));
         assert!(!st.is_bookmarked("https://example.org"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_state_toml_is_backed_up_before_falling_back_to_defaults() {
+        let dir =
+            std::env::temp_dir().join(format!("aegislite-corrupt-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let path = dir.join("state.toml");
+        std::fs::write(&path, "not = [valid toml").expect("write corrupt");
+
+        let loaded = PersistedState::load_or_default(&path);
+        assert!(loaded.bookmarks.is_empty());
+        let bak = path.with_extension("toml.corrupt.bak");
+        assert!(
+            bak.exists(),
+            "corrupt TOML must be backed up to {}",
+            bak.display()
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

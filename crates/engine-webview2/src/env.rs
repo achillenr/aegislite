@@ -121,17 +121,15 @@ impl WebView2Engine {
         let opts_iface: ICoreWebView2EnvironmentOptions = opts.into();
 
         let (tx, rx) = mpsc::channel();
-        let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
-            move |hr, env_opt| {
+        let handler =
+            CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env_opt| {
                 let res = hr.and_then(|()| {
-                    env_opt.ok_or_else(|| {
-                        windows_core::Error::from_hresult(windows_core::HRESULT(-1))
-                    })
+                    env_opt
+                        .ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))
                 });
                 let _ = tx.send(res);
                 Ok(())
-            },
-        ));
+            }));
 
         // SAFETY: Valid HSTRING path, environment options interface, and COM completion handler.
         unsafe {
@@ -189,17 +187,15 @@ impl WebEngine for WebView2Engine {
         let hwnd = HWND(parent_hwnd as *mut _);
 
         let (tx, rx) = mpsc::channel::<windows_core::Result<ICoreWebView2Controller>>();
-        let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
-            move |hr, ctrl_opt| {
+        let handler =
+            CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, ctrl_opt| {
                 let res = hr.and_then(|()| {
-                    ctrl_opt.ok_or_else(|| {
-                        windows_core::Error::from_hresult(windows_core::HRESULT(-1))
-                    })
+                    ctrl_opt
+                        .ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))
                 });
                 let _ = tx.send(res);
                 Ok(())
-            },
-        ));
+            }));
 
         // SAFETY: `hwnd` is the valid top-level parent Win32 window and `handler` is valid COM object.
         unsafe {
@@ -257,7 +253,13 @@ impl WebEngine for WebView2Engine {
             self.event_notifier.clone(),
         );
 
-        let tab = WebView2Tab::new(tab_id, controller, webview.clone(), env.clone(), hook_tokens);
+        let tab = WebView2Tab::new(
+            tab_id,
+            controller,
+            webview.clone(),
+            env.clone(),
+            hook_tokens,
+        );
         if !fp_script.is_empty() {
             let _ = tab.add_pre_document_script(&fp_script);
         }
@@ -294,7 +296,8 @@ impl WebEngine for WebView2Engine {
                 }));
                 // SAFETY: Calling `ClearBrowsingData` on live `ICoreWebView2Profile2`.
                 if unsafe {
-                    profile2.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, &handler)
+                    profile2
+                        .ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, &handler)
                 }
                 .is_ok()
                 {

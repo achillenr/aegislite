@@ -204,7 +204,11 @@ impl BrowserShell {
                 self.sync_shield_config();
             }
             PopupCommand::ToggleSiteWhitelist(host) => {
-                let current = self.shield_runtime.state.adblock.is_domain_whitelisted(&host);
+                let current = self
+                    .shield_runtime
+                    .state
+                    .adblock
+                    .is_domain_whitelisted(&host);
                 let next = !current;
                 self.shield_runtime
                     .state
@@ -357,11 +361,12 @@ impl BrowserShell {
                     if let Some(tab) = self.tabs.get_mut(tab_id)
                         && !tab.detected_streams.iter().any(|s| s.url == stream.url)
                     {
-                        tab.detected_streams.push(browser_core::tab::DetectedMediaStream {
-                            url: stream.url,
-                            content_type: stream.content_type,
-                            format_label: stream.format_label,
-                        });
+                        tab.detected_streams
+                            .push(browser_core::tab::DetectedMediaStream {
+                                url: stream.url,
+                                content_type: stream.content_type,
+                                format_label: stream.format_label,
+                            });
                         if self.tabs.active_id() == Some(tab_id) {
                             needs_relayout = true;
                         }
@@ -390,13 +395,18 @@ impl BrowserShell {
                 }
                 EngineEvent::TabFailed { tab_id, reason } => {
                     tracing::error!("Tab {tab_id} renderer process failed: {reason}");
-                    if let Some(tab) = self.tabs.get_mut(tab_id)
-                        && let TabKind::WebActive { title, loading, .. } = &mut tab.kind
-                    {
-                        *loading = false;
-                        *title = format!("Erreur moteur ({reason})");
-                        needs_paint = true;
+                    // Immediately release dead COM controller/webview handles and transition tab
+                    // into a clean hibernated state so the user can wake/reload it in one click.
+                    if let Some(mut dead_tab) = self.web_tabs.remove(&tab_id) {
+                        let _ = dead_tab.destroy();
                     }
+                    if self.tabs.hibernate(tab_id, 0).is_some()
+                        && let Some(tab) = self.tabs.get_mut(tab_id)
+                        && let TabKind::WebHibernated(snap) = &mut tab.kind
+                    {
+                        snap.title = format!("Crash récupéré ({reason}) — {}", snap.title);
+                    }
+                    needs_relayout = true;
                 }
                 EngineEvent::TabCreated { .. } => {}
             }
@@ -542,7 +552,8 @@ impl BrowserShell {
             for b in self.video_hud_boxes.clone() {
                 if x >= b.rect.left && x <= b.rect.right && y >= b.rect.top && y <= b.rect.bottom {
                     if b.is_seek_bar {
-                        let ratio = ((x - b.rect.left) / (b.rect.right - b.rect.left).max(1.0)) as f64;
+                        let ratio =
+                            ((x - b.rect.left) / (b.rect.right - b.rect.left).max(1.0)) as f64;
                         if let Some(mpv) = &self.mpv_player {
                             let dur = mpv.telemetry().duration_secs;
                             if dur > 0.0 {
@@ -593,8 +604,8 @@ impl BrowserShell {
                                         .duration_since(std::time::UNIX_EPOCH)
                                         .map(|d| d.as_secs())
                                         .unwrap_or(0);
-                                    let path =
-                                        std::env::temp_dir().join(format!("aegislite-shot-{ts}.png"));
+                                    let path = std::env::temp_dir()
+                                        .join(format!("aegislite-shot-{ts}.png"));
                                     let _ = mpv.screenshot_png(&path);
                                 }
                             }

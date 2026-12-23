@@ -28,12 +28,20 @@ const VIDEO_EXTENSIONS: &[&str] = &[
 ];
 
 pub fn has_video_extension(input: &str) -> bool {
-    let lower = input.split(['?', '#']).next().unwrap_or(input).to_ascii_lowercase();
+    let lower = input
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(input)
+        .to_ascii_lowercase();
     VIDEO_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
 }
 
 /// Parses omnibox user input into an actionable navigation, native video playback, search, or command.
-pub fn parse_address_input(raw: &str, search_engine: &SearchEngine, https_only: bool) -> Option<AddressAction> {
+pub fn parse_address_input(
+    raw: &str,
+    search_engine: &SearchEngine,
+    https_only: bool,
+) -> Option<AddressAction> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.is_empty() {
         return None;
@@ -77,7 +85,11 @@ pub fn parse_address_input(raw: &str, search_engine: &SearchEngine, https_only: 
             .ok()
             .and_then(|u| u.to_file_path().ok())
             .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| trimmed.strip_prefix("file:///").map(|p| p.replace('/', "\\")));
+            .or_else(|| {
+                trimmed
+                    .strip_prefix("file:///")
+                    .map(|p| p.replace('/', "\\"))
+            });
         if let Some(local_path) = decoded_path
             && has_video_extension(&local_path)
         {
@@ -123,13 +135,11 @@ pub fn parse_address_input(raw: &str, search_engine: &SearchEngine, https_only: 
         && !host_only.starts_with('.')
         && !host_only.ends_with('.')
         && !host_only.contains("..")
-        && host_only
-            .rsplit_once('.')
-            .is_some_and(|(_, tld)| {
-                // Allow IPv4 literals or non-numeric TLDs (avoid treating "3.14" as a URL)
-                host_only.parse::<std::net::Ipv4Addr>().is_ok()
-                    || tld.chars().any(|c| c.is_ascii_alphabetic())
-            });
+        && host_only.rsplit_once('.').is_some_and(|(_, tld)| {
+            // Allow IPv4 literals or non-numeric TLDs (avoid treating "3.14" as a URL)
+            host_only.parse::<std::net::Ipv4Addr>().is_ok()
+                || tld.chars().any(|c| c.is_ascii_alphabetic())
+        });
     let looks_like_host = is_localhost || valid_dotted_host;
 
     if looks_like_host {
@@ -171,7 +181,11 @@ mod tests {
             Some(AddressAction::OpenVideo("C:\\videos\\clip.mp4".to_string()))
         );
         assert_eq!(
-            parse_address_input("https://cdn.example.com/live/index.m3u8?token=abc", &engine, true),
+            parse_address_input(
+                "https://cdn.example.com/live/index.m3u8?token=abc",
+                &engine,
+                true
+            ),
             Some(AddressAction::OpenVideo(
                 "https://cdn.example.com/live/index.m3u8?token=abc".to_string()
             ))
@@ -195,7 +209,9 @@ mod tests {
         // Percent-encoded file:/// video URL must decode spaces for libmpv
         assert_eq!(
             parse_address_input("file:///C:/My%20Videos/clip.mp4", &engine, true),
-            Some(AddressAction::OpenVideo("C:\\My Videos\\clip.mp4".to_string()))
+            Some(AddressAction::OpenVideo(
+                "C:\\My Videos\\clip.mp4".to_string()
+            ))
         );
         // Spoofed 127.0.0.1 prefix must NOT be downgraded to HTTP
         assert_eq!(

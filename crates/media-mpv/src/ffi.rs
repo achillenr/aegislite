@@ -62,15 +62,17 @@ type FnCreate = unsafe extern "C" fn() -> *mut MpvHandle;
 type FnInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
 type FnTerminateDestroy = unsafe extern "C" fn(*mut MpvHandle);
 type FnSetOption = unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
-type FnSetOptionString = unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
-type FnSetProperty = unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type FnSetOptionString =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
+type FnSetProperty =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
 type FnSetPropertyString =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
-type FnGetProperty = unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type FnGetProperty =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
 type FnGetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> *mut c_char;
 type FnCommand = unsafe extern "C" fn(*mut MpvHandle, *mut *const c_char) -> c_int;
-type FnObserveProperty =
-    unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+type FnObserveProperty = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 type FnWaitEvent = unsafe extern "C" fn(*mut MpvHandle, f64) -> *mut MpvEvent;
 type FnWakeup = unsafe extern "C" fn(*mut MpvHandle);
 
@@ -104,6 +106,14 @@ unsafe impl Sync for MpvLib {}
 
 fn candidate_dll_paths() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
+    // Explicit absolute override (never accepts relative CWD paths to prevent DLL hijacking).
+    if let Ok(explicit) = std::env::var("AEGISLITE_LIBMPV_PATH") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_absolute() {
+            candidates.push(p);
+        }
+    }
+    // Strictly anchor DLL lookup to the executable's own directory tree (never `current_dir` or bare `PATH`).
     if let Ok(exe) = std::env::current_exe() {
         let mut dir = exe.parent();
         for _ in 0..5 {
@@ -114,17 +124,6 @@ fn candidate_dll_paths() -> Vec<PathBuf> {
             }
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut dir = Some(cwd.as_path());
-        for _ in 0..4 {
-            if let Some(d) = dir {
-                candidates.push(d.join("libmpv-2.dll"));
-                candidates.push(d.join("vendor").join("mpv").join("libmpv-2.dll"));
-                dir = d.parent();
-            }
-        }
-    }
-    candidates.push(PathBuf::from("libmpv-2.dll"));
     candidates
 }
 
@@ -195,5 +194,23 @@ impl MpvLib {
         unsafe { CStr::from_ptr(ptr) }
             .to_string_lossy()
             .into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dll_search_paths_are_strictly_absolute_to_prevent_cwd_hijacking() {
+        let paths = candidate_dll_paths();
+        assert!(!paths.is_empty());
+        for p in &paths {
+            assert!(
+                p.is_absolute(),
+                "DLL candidate must be absolute (no CWD/PATH hijack): {}",
+                p.display()
+            );
+        }
     }
 }

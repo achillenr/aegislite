@@ -1,12 +1,15 @@
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH};
+use windows::Win32::Graphics::Gdi::{
+    CreateSolidBrush, DeleteObject, GetMonitorInfoW, HBRUSH, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GW_CHILD, GW_OWNER, GetClientRect,
     GetSystemMetrics, GetWindow, HTCAPTION, HWND_TOPMOST, MoveWindow, PostMessageW, RegisterClassW,
     SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetParent,
-    SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_NCHITTEST, WM_SIZE, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
+    SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_NCHITTEST, WM_SIZE, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
 use windows::core::w;
 
@@ -27,7 +30,8 @@ impl PipWindow {
         let class_name = w!("AegisLitePipWindow");
 
         // SAFETY: Static dark brush for empty frame background.
-        let bg_brush = unsafe { CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00110F0F)) };
+        let bg_brush =
+            unsafe { CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00110F0F)) };
         let wc = WNDCLASSW {
             lpfnWndProc: Some(pip_wnd_proc),
             hInstance: hinstance.into(),
@@ -42,14 +46,28 @@ impl PipWindow {
             let _ = unsafe { DeleteObject(bg_brush.into()) };
         }
 
-        // SAFETY: Querying primary screen dimensions for bottom-right PiP placement.
-        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        // SAFETY: Same system metrics call.
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
         let w = 480;
         let h = 270;
-        let x = (screen_w - w - 28).max(40);
-        let y = (screen_h - h - 72).max(40);
+        // Prefer the active monitor's work area (`rcWork`, excluding taskbar) for multi-monitor support.
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: Querying monitor work area for `owner` window.
+        let (x, y) = if unsafe {
+            let hmon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+            GetMonitorInfoW(hmon, &raw mut mi).as_bool()
+        } {
+            let work = mi.rcWork;
+            let px = (work.right - w - 24).max(work.left + 16);
+            let py = (work.bottom - h - 24).max(work.top + 16);
+            (px, py)
+        } else {
+            // SAFETY: Fallback to primary screen metrics.
+            let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+            let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+            ((screen_w - w - 28).max(40), (screen_h - h - 72).max(40))
+        };
 
         // SAFETY: Creating owned `WS_POPUP | WS_THICKFRAME` topmost window.
         let hwnd = unsafe {

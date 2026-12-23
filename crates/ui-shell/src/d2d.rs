@@ -106,7 +106,10 @@ impl WindowRenderTarget {
         }
     }
 
-    pub fn ensure(&mut self, res: &D2dResources) -> windows_core::Result<(&ID2D1HwndRenderTarget, &ID2D1SolidColorBrush)> {
+    pub fn ensure(
+        &mut self,
+        res: &D2dResources,
+    ) -> windows_core::Result<(&ID2D1HwndRenderTarget, &ID2D1SolidColorBrush)> {
         if self.target.is_none() {
             let mut rc = RECT::default();
             // SAFETY: Valid hwnd and RECT pointer.
@@ -129,15 +132,19 @@ impl WindowRenderTarget {
             // SAFETY: Default DPI scaling 1:1 with physical pixels for exact Win32 alignment.
             unsafe { rt.SetDpi(96.0, 96.0) };
             // SAFETY: Creating reusable solid color brush.
-            let brush = unsafe {
-                rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?
-            };
+            let brush = unsafe { rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)? };
             self.target = Some(rt);
             self.brush = Some(brush);
         }
 
-        let rt = self.target.as_ref().ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))?;
-        let br = self.brush.as_ref().ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))?;
+        let rt = self
+            .target
+            .as_ref()
+            .ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))?;
+        let br = self
+            .brush
+            .as_ref()
+            .ok_or_else(|| windows_core::Error::from_hresult(windows_core::HRESULT(-1)))?;
         Ok((rt, br))
     }
 
@@ -169,7 +176,12 @@ pub fn rect_f(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F {
     }
 }
 
-pub fn fill_rect(rt: &ID2D1HwndRenderTarget, brush: &ID2D1SolidColorBrush, rc: D2D_RECT_F, color: D2D1_COLOR_F) {
+pub fn fill_rect(
+    rt: &ID2D1HwndRenderTarget,
+    brush: &ID2D1SolidColorBrush,
+    rc: D2D_RECT_F,
+    color: D2D1_COLOR_F,
+) {
     // SAFETY: Setting color and drawing filled rectangle on active Direct2D draw pass.
     unsafe {
         brush.SetColor(&color);

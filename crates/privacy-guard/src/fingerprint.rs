@@ -170,6 +170,22 @@ pub fn build_anti_fingerprint_script(seed: &SessionSeed, policy: &PrivacyPolicy)
         return perturbImageData(res);
       }};
     }}
+    if (typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype.convertToBlob) {{
+      const origConvertToBlob = OffscreenCanvas.prototype.convertToBlob;
+      OffscreenCanvas.prototype.convertToBlob = function() {{
+        try {{
+          const w = this.width, h = this.height;
+          if (w > 0 && h > 0 && w * h <= 2000000) {{
+            const ctx = this.getContext('2d');
+            if (ctx && typeof OffscreenCanvasRenderingContext2D !== 'undefined') {{
+              const img = ctx.getImageData(0, 0, Math.min(w, 64), Math.min(h, 64));
+              ctx.putImageData(img, 0, 0);
+            }}
+          }}
+        }} catch (_) {{}}
+        return origConvertToBlob.apply(this, arguments);
+      }};
+    }}
   }} catch (_) {{}}
 
   // 2. WebGL vendor/renderer normalization
@@ -218,6 +234,18 @@ pub fn build_anti_fingerprint_script(seed: &SessionSeed, policy: &PrivacyPolicy)
       navigator.getBattery = () => Promise.reject(new DOMException('Disabled by AegisLite', 'NotAllowedError'));
     }}
   }} catch (_) {{}}
+  try {{
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {{
+      navigator.userAgentData.getHighEntropyValues = () => Promise.resolve({{
+        architecture: 'x86',
+        bitness: '64',
+        model: '',
+        platform: 'Windows',
+        platformVersion: '10.0.0',
+        fullVersionList: [],
+      }});
+    }}
+  }} catch (_) {{}}
 
   // 5. Coarse performance.now() timer (0.1ms resolution)
   try {{
@@ -264,6 +292,8 @@ mod tests {
         assert!(s1.contains("originHash % 3"));
         assert!(s1.contains("HTMLCanvasElement.prototype.toBlob"));
         assert!(s1.contains("OffscreenCanvasRenderingContext2D"));
+        assert!(s1.contains("OffscreenCanvas.prototype.convertToBlob"));
+        assert!(s1.contains("getHighEntropyValues"));
 
         // Verify per-site anti_fingerprint_disabled override is encoded into DISABLED_HOSTS
         let mut with_override = PrivacyPolicy::default();

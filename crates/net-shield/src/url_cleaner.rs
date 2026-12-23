@@ -77,7 +77,10 @@ mod tests {
     fn strips_trackers_while_keeping_legitimate_params_and_fragment() {
         let dirty = "https://www.youtube.com/watch?v=abc123&t=42&si=track99&utm_source=x&fbclid=zzz#section";
         let cleaned = clean_tracking_params(dirty).expect("should clean url");
-        assert_eq!(cleaned, "https://www.youtube.com/watch?v=abc123&t=42#section");
+        assert_eq!(
+            cleaned,
+            "https://www.youtube.com/watch?v=abc123&t=42#section"
+        );
     }
 
     #[test]

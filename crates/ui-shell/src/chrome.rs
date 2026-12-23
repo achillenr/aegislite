@@ -1,8 +1,11 @@
-use crate::d2d::{AlignH, D2dResources, draw_h_line, draw_text, fill_rect, fill_round_rect, rect_f, stroke_round_rect};
+use crate::d2d::{
+    AlignH, D2dResources, draw_h_line, draw_text, fill_rect, fill_round_rect, rect_f,
+    stroke_round_rect,
+};
 use crate::theme;
 use browser_core::{TabId, TabSummary};
-use windows::Win32::Graphics::Direct2D::{ID2D1HwndRenderTarget, ID2D1SolidColorBrush};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::Win32::Graphics::Direct2D::{ID2D1HwndRenderTarget, ID2D1SolidColorBrush};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChromeHit {
@@ -54,7 +57,12 @@ pub fn compute_layout(
 
     // Row 1: RAM badge on far right
     let ram_w = 108.0 * s;
-    let ram_rc = rect_f(w - ram_w - 8.0 * s, 5.0 * s, w - 8.0 * s, tab_bar_h - 5.0 * s);
+    let ram_rc = rect_f(
+        w - ram_w - 8.0 * s,
+        5.0 * s,
+        w - 8.0 * s,
+        tab_bar_h - 5.0 * s,
+    );
     hit_boxes.push(ChromeHitBox {
         rect: ram_rc,
         hit: ChromeHit::RamBadge,
@@ -82,9 +90,7 @@ pub fn compute_layout(
         raw_avail_w
     };
 
-    let visible_capacity = ((tabs_avail_w + gap) / (min_tab_w + gap))
-        .floor()
-        .max(1.0) as usize;
+    let visible_capacity = ((tabs_avail_w + gap) / (min_tab_w + gap)).floor().max(1.0) as usize;
     let max_offset = tabs.len().saturating_sub(visible_capacity);
     let clamped_offset = tab_scroll_offset.min(max_offset);
     let visible_tabs = &tabs[clamped_offset..(clamped_offset + visible_capacity).min(tabs.len())];
@@ -120,7 +126,12 @@ pub fn compute_layout(
 
     // '+' New tab button
     hit_boxes.push(ChromeHitBox {
-        rect: rect_f(tx + 2.0 * s, 6.0 * s, tx + 2.0 * s + new_btn_w, tab_bar_h - 6.0 * s),
+        rect: rect_f(
+            tx + 2.0 * s,
+            6.0 * s,
+            tx + 2.0 * s + new_btn_w,
+            tab_bar_h - 6.0 * s,
+        ),
         hit: ChromeHit::NewTab,
     });
 
@@ -206,7 +217,12 @@ pub fn paint_chrome(
     let s = dpi as f32 / 96.0;
     let w = width as f32;
 
-    fill_rect(rt, brush, rect_f(0.0, 0.0, w, layout.chrome_h), theme::BG_CHROME);
+    fill_rect(
+        rt,
+        brush,
+        rect_f(0.0, 0.0, w, layout.chrome_h),
+        theme::BG_CHROME,
+    );
     draw_h_line(
         rt,
         brush,
@@ -359,7 +375,11 @@ pub fn paint_chrome(
                     &res.font_bold,
                     "<",
                     hb.rect,
-                    if can_back { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED },
+                    if can_back {
+                        theme::TEXT_PRIMARY
+                    } else {
+                        theme::TEXT_MUTED
+                    },
                     AlignH::Center,
                     true,
                 );
@@ -372,7 +392,11 @@ pub fn paint_chrome(
                     &res.font_bold,
                     ">",
                     hb.rect,
-                    if can_fwd { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED },
+                    if can_fwd {
+                        theme::TEXT_PRIMARY
+                    } else {
+                        theme::TEXT_MUTED
+                    },
                     AlignH::Center,
                     true,
                 );
@@ -444,7 +468,11 @@ pub fn paint_chrome(
             ChromeHit::PurgeSession => {
                 fill_round_rect(rt, brush, hb.rect, 6.0, theme::BG_SURFACE);
                 let label = if ephemeral { "Éphém." } else { "Purger" };
-                let col = if ephemeral { theme::VIDEO_PURPLE } else { theme::TEXT_MUTED };
+                let col = if ephemeral {
+                    theme::VIDEO_PURPLE
+                } else {
+                    theme::TEXT_MUTED
+                };
                 stroke_round_rect(rt, brush, hb.rect, 6.0, 1.0, theme::BORDER_SUBTLE);
                 draw_text(
                     rt,
@@ -507,8 +535,18 @@ mod tests {
     fn overflow_tab_bar_adds_scroll_controls_and_reaches_last_tab() {
         let tabs = dummy_tabs(20);
         let layout = compute_layout(800, 96, &tabs, 0, false);
-        assert!(layout.hit_boxes.iter().any(|h| h.hit == ChromeHit::ScrollTabsLeft));
-        assert!(layout.hit_boxes.iter().any(|h| h.hit == ChromeHit::ScrollTabsRight));
+        assert!(
+            layout
+                .hit_boxes
+                .iter()
+                .any(|h| h.hit == ChromeHit::ScrollTabsLeft)
+        );
+        assert!(
+            layout
+                .hit_boxes
+                .iter()
+                .any(|h| h.hit == ChromeHit::ScrollTabsRight)
+        );
         assert!(layout.visible_tab_capacity < 20);
 
         // Scrolling to the end must make tab #20 visible and clickable

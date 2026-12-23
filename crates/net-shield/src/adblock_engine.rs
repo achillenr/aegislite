@@ -100,7 +100,8 @@ impl AdblockShield {
     }
 
     fn engine_lock(&self) -> &RwLock<Engine> {
-        self.engine.get_or_init(|| RwLock::new(build_builtin_engine()))
+        self.engine
+            .get_or_init(|| RwLock::new(build_builtin_engine()))
     }
 
     /// Loads local filter list `.txt` files or a precompiled `engine.dat` binary cache from `dir`.
@@ -114,7 +115,10 @@ impl AdblockShield {
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) {
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+            {
                 let modified = entry.metadata().ok().and_then(|m| m.modified().ok());
                 txt_files.push((path, modified));
             }
@@ -142,10 +146,7 @@ impl AdblockShield {
                 .iter()
                 .map(|(p, _)| {
                     let len = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-                    let name = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or_default();
+                    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
                     format!("{name}:{len}")
                 })
                 .collect::<Vec<_>>()
@@ -317,9 +318,7 @@ mod tests {
         );
 
         let shield2 = AdblockShield::new();
-        let cached_count = shield2
-            .load_local_directory(&dir)
-            .expect("load cached dat");
+        let cached_count = shield2.load_local_directory(&dir).expect("load cached dat");
         assert_eq!(cached_count, count, "cached rule count must match original");
         assert_eq!(shield2.loaded_rule_count(), count);
         assert!(

@@ -1,4 +1,7 @@
-use crate::d2d::{AlignH, D2dResources, draw_h_line, draw_text, fill_rect, fill_round_rect, rect_f, stroke_round_rect};
+use crate::d2d::{
+    AlignH, D2dResources, draw_h_line, draw_text, fill_rect, fill_round_rect, rect_f,
+    stroke_round_rect,
+};
 use crate::theme;
 use media_mpv::VideoTelemetry;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -137,7 +140,15 @@ pub fn paint_video_hud(
     let mut boxes = Vec::new();
 
     fill_rect(rt, brush, hud_rect, theme::BG_CHROME);
-    draw_h_line(rt, brush, hud_rect.left, hud_rect.top, hud_rect.right, 1.0, theme::BORDER_SUBTLE);
+    draw_h_line(
+        rt,
+        brush,
+        hud_rect.left,
+        hud_rect.top,
+        hud_rect.right,
+        1.0,
+        theme::BORDER_SUBTLE,
+    );
 
     // Optional compact diagnostics strip painted INSIDE `hud_rect` above the controls
     // so it is never occluded by the child `VideoSurface` HWND.
@@ -208,7 +219,16 @@ pub fn paint_video_hud(
     for (label, hit) in [("-5s", VideoHudHit::Back5), ("+5s", VideoHudHit::Fwd5)] {
         let rc = rect_f(x, ctrl_top, x + 38.0 * s, ctrl_bot);
         fill_round_rect(rt, brush, rc, 6.0, theme::BG_SURFACE);
-        draw_text(rt, brush, &res.font_small, label, rc, theme::TEXT_PRIMARY, AlignH::Center, true);
+        draw_text(
+            rt,
+            brush,
+            &res.font_small,
+            label,
+            rc,
+            theme::TEXT_PRIMARY,
+            AlignH::Center,
+            true,
+        );
         boxes.push(VideoHudBox {
             rect: rc,
             hit,
@@ -225,7 +245,11 @@ pub fn paint_video_hud(
         brush,
         pip_rc,
         6.0,
-        if pip_active { theme::ACCENT_CYAN } else { theme::BG_SURFACE },
+        if pip_active {
+            theme::ACCENT_CYAN
+        } else {
+            theme::BG_SURFACE
+        },
     );
     draw_text(
         rt,
@@ -233,7 +257,11 @@ pub fn paint_video_hud(
         &res.font_small,
         "PiP",
         pip_rc,
-        if pip_active { theme::BG_ROOT } else { theme::TEXT_PRIMARY },
+        if pip_active {
+            theme::BG_ROOT
+        } else {
+            theme::TEXT_PRIMARY
+        },
         AlignH::Center,
         true,
     );
@@ -245,9 +273,39 @@ pub fn paint_video_hud(
     rx -= 50.0 * s;
 
     let diag_rc = rect_f(rx - 48.0 * s, ctrl_top, rx, ctrl_bot);
-    fill_round_rect(rt, brush, diag_rc, 6.0, if show_diag { theme::BG_SURFACE_HOVER } else { theme::BG_SURFACE });
-    stroke_round_rect(rt, brush, diag_rc, 6.0, 1.0, if show_diag { theme::ACCENT_CYAN } else { theme::BORDER_SUBTLE });
-    draw_text(rt, brush, &res.font_small, "Diag", diag_rc, theme::ACCENT_CYAN, AlignH::Center, true);
+    fill_round_rect(
+        rt,
+        brush,
+        diag_rc,
+        6.0,
+        if show_diag {
+            theme::BG_SURFACE_HOVER
+        } else {
+            theme::BG_SURFACE
+        },
+    );
+    stroke_round_rect(
+        rt,
+        brush,
+        diag_rc,
+        6.0,
+        1.0,
+        if show_diag {
+            theme::ACCENT_CYAN
+        } else {
+            theme::BORDER_SUBTLE
+        },
+    );
+    draw_text(
+        rt,
+        brush,
+        &res.font_small,
+        "Diag",
+        diag_rc,
+        theme::ACCENT_CYAN,
+        AlignH::Center,
+        true,
+    );
     boxes.push(VideoHudBox {
         rect: diag_rc,
         hit: VideoHudHit::ToggleDiag,
@@ -257,7 +315,16 @@ pub fn paint_video_hud(
 
     let snap_rc = rect_f(rx - 44.0 * s, ctrl_top, rx, ctrl_bot);
     fill_round_rect(rt, brush, snap_rc, 6.0, theme::BG_SURFACE);
-    draw_text(rt, brush, &res.font_small, "PNG", snap_rc, theme::TEXT_PRIMARY, AlignH::Center, true);
+    draw_text(
+        rt,
+        brush,
+        &res.font_small,
+        "PNG",
+        snap_rc,
+        theme::TEXT_PRIMARY,
+        AlignH::Center,
+        true,
+    );
     boxes.push(VideoHudBox {
         rect: snap_rc,
         hit: VideoHudHit::Screenshot,
@@ -267,7 +334,16 @@ pub fn paint_video_hud(
 
     let tracks_rc = rect_f(rx - 64.0 * s, ctrl_top, rx, ctrl_bot);
     fill_round_rect(rt, brush, tracks_rc, 6.0, theme::BG_SURFACE);
-    draw_text(rt, brush, &res.font_small, "Pistes", tracks_rc, theme::TEXT_PRIMARY, AlignH::Center, true);
+    draw_text(
+        rt,
+        brush,
+        &res.font_small,
+        "Pistes",
+        tracks_rc,
+        theme::TEXT_PRIMARY,
+        AlignH::Center,
+        true,
+    );
     boxes.push(VideoHudBox {
         rect: tracks_rc,
         hit: VideoHudHit::TracksPopup,
@@ -302,7 +378,11 @@ pub fn paint_video_hud(
         &res.font_small,
         if tel.muted { "Muet" } else { "Son" },
         mute_rc,
-        if tel.muted { theme::SHIELD_AMBER } else { theme::TEXT_PRIMARY },
+        if tel.muted {
+            theme::SHIELD_AMBER
+        } else {
+            theme::TEXT_PRIMARY
+        },
         AlignH::Center,
         true,
     );
@@ -316,8 +396,21 @@ pub fn paint_video_hud(
     // Time readout + interactive seekbar
     let time_w = 104.0 * s;
     let time_rc = rect_f(rx - time_w, ctrl_top, rx, ctrl_bot);
-    let time_str = format!("{} / {}", fmt_time(tel.position_secs), fmt_time(tel.duration_secs));
-    draw_text(rt, brush, &res.font_small, &time_str, time_rc, theme::TEXT_MUTED, AlignH::Center, true);
+    let time_str = format!(
+        "{} / {}",
+        fmt_time(tel.position_secs),
+        fmt_time(tel.duration_secs)
+    );
+    draw_text(
+        rt,
+        brush,
+        &res.font_small,
+        &time_str,
+        time_rc,
+        theme::TEXT_MUTED,
+        AlignH::Center,
+        true,
+    );
     rx -= time_w + 8.0 * s;
 
     if rx > x + 60.0 * s {
@@ -333,7 +426,12 @@ pub fn paint_video_hud(
             fill_round_rect(
                 rt,
                 brush,
-                rect_f(track_rc.left, track_rc.top, track_rc.left + fill_w, track_rc.bottom),
+                rect_f(
+                    track_rc.left,
+                    track_rc.top,
+                    track_rc.left + fill_w,
+                    track_rc.bottom,
+                ),
                 4.0,
                 theme::VIDEO_PURPLE,
             );

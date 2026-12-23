@@ -91,12 +91,30 @@ mod tests {
 
     #[test]
     fn detects_all_supported_video_formats_and_manifests() {
-        assert_eq!(detect_media_from_url("https://cdn.site/movie.mp4?t=1"), Some(MediaFormat::Mp4));
-        assert_eq!(detect_media_from_url("C:\\Users\\demo\\clip.mkv"), Some(MediaFormat::Mkv));
-        assert_eq!(detect_media_from_url("https://cdn.site/old.avi"), Some(MediaFormat::Avi));
-        assert_eq!(detect_media_from_url("https://cdn.site/av1.webm"), Some(MediaFormat::Webm));
-        assert_eq!(detect_media_from_url("https://cdn.site/live/index.m3u8"), Some(MediaFormat::Hls));
-        assert_eq!(detect_media_from_url("https://cdn.site/manifest.mpd"), Some(MediaFormat::Dash));
+        assert_eq!(
+            detect_media_from_url("https://cdn.site/movie.mp4?t=1"),
+            Some(MediaFormat::Mp4)
+        );
+        assert_eq!(
+            detect_media_from_url("C:\\Users\\demo\\clip.mkv"),
+            Some(MediaFormat::Mkv)
+        );
+        assert_eq!(
+            detect_media_from_url("https://cdn.site/old.avi"),
+            Some(MediaFormat::Avi)
+        );
+        assert_eq!(
+            detect_media_from_url("https://cdn.site/av1.webm"),
+            Some(MediaFormat::Webm)
+        );
+        assert_eq!(
+            detect_media_from_url("https://cdn.site/live/index.m3u8"),
+            Some(MediaFormat::Hls)
+        );
+        assert_eq!(
+            detect_media_from_url("https://cdn.site/manifest.mpd"),
+            Some(MediaFormat::Dash)
+        );
         assert_eq!(
             detect_media_from_content_type("application/vnd.apple.mpegurl; charset=utf-8"),
             Some(MediaFormat::Hls)
